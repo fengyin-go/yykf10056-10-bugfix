@@ -103,6 +103,14 @@
       </div>
       <pre v-if="crossResult" class="cross-result" data-testid="cross-result">{{ formattedResult }}</pre>
     </div>
+
+    <PesticideResiduePanel
+      v-if="meta.key === 'pesticide' && rows.length"
+      :row-id="Number(rows[0].id)"
+      :ledgers="rows"
+      @ledger-changed="reload"
+    />
+    <QualityResiduePanel v-if="meta.key === 'quality'" @ledger-changed="reload" />
   </section>
 </template>
 
@@ -118,6 +126,8 @@ import {
   CROSS_MODULE_MAP,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import PesticideResiduePanel from './PesticideResiduePanel.vue'
+import QualityResiduePanel from './QualityResiduePanel.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)

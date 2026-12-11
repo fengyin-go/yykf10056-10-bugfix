@@ -76,6 +76,126 @@ export async function fetchBusinessApi(endpoint: string): Promise<Record<string,
   return response.json()
 }
 
+/** 药残样袋身份与复检流转（植保入口、检测工作台共用同一份实际样袋身份） */
+export type ResidueBag = {
+  id: number
+  physical_id: string
+  pesticide_id: number
+  application_no: string
+  field_code: string
+  sample_code: string
+  bag_role: 'original' | 'supplement'
+  bag_status: string
+  qualified: boolean
+  inspector?: string
+  requests: Array<{ request_id: number; request_type: string; request_status: string; operator?: string }>
+  code_history: Array<{ from: string; to: string; operator?: string }>
+  result_ref: Record<string, unknown> | null
+}
+
+export type ResidueReceipt = {
+  ok: boolean
+  receipt_type: string
+  pesticide_id: number
+  application_no: string
+  registration_no: string
+  registration_missing: boolean
+  spray_date: string
+  pesticide_name: string
+  field_code: string
+  check_items: string[]
+  identity_basis: Record<string, unknown>
+  home_sample_bags: ResidueBag[]
+  other_field_bags: ResidueBag[]
+  qualified_bag: ResidueBag | null
+  already_checked: boolean
+  waiting_request_count: number
+  message: string
+}
+
+async function businessPost<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
+  const response = await request(`/api/business/${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  const payload = await response.json()
+  if (!response.ok) {
+    throw new Error(payload?.detail ?? '业务操作被拒绝')
+  }
+  return payload as T
+}
+
+/** 植保记录：出具药残检查匹配回执（空登记号也可出具） */
+export function fetchResidueReceipt(pesticideId: number): Promise<ResidueReceipt> {
+  return fetchBusinessApi(`pesticide-quality/${pesticideId}`) as Promise<ResidueReceipt>
+}
+
+/** 植保入口：凭原施药单送检（可送检补检样袋，空登记号旧样同样受理） */
+export function submitResidueSample(
+  pesticideId: number,
+  body: { field_code?: string; sample_code: string; bag_role?: 'original' | 'supplement'; operator?: string },
+) {
+  return businessPost<{ ok: boolean; message: string; bag: ResidueBag }>(
+    `pesticide-quality/${pesticideId}/submit`, body,
+  )
+}
+
+/** 无登记号旧样：复检答复中断后凭原请求恢复受理 */
+export function resumeResidueRecheck(pesticideId: number, fieldCode: string) {
+  return businessPost<{ ok: boolean; message: string; bag: ResidueBag }>(
+    `pesticide-quality/${pesticideId}/resume-recheck`, { field_code: fieldCode },
+  )
+}
+
+/** 检测工作台：全部实际样袋及等待受理请求 */
+export async function fetchResidueBags(): Promise<{ bags: ResidueBag[]; waiting_count: number }> {
+  return fetchBusinessApi('residue-bags') as Promise<{ bags: ResidueBag[]; waiting_count: number }>
+}
+
+/** 补检样袋送达：登记候补请求（不实际开测） */
+export function requestResidueRecheck(bagId: number, operator = '') {
+  return businessPost(`residue-bags/${bagId}/recheck-request`, { operator })
+}
+
+/** 路径一：台上核对实物身份，保留原样、收回候补受理 */
+export function verifyResidueIdentity(bagId: number, operator = '') {
+  return businessPost(`residue-bags/${bagId}/verify-identity`, { operator })
+}
+
+/** 路径二前提：核实尚未开测，撤销本轮试验资格 */
+export function revokeResidueBag(bagId: number, operator = '') {
+  return businessPost(`residue-bags/${bagId}/revoke`, { operator })
+}
+
+/** 路径二：同一检验安排改给候补袋 */
+export function acceptResidueRecheck(bagId: number, operator = '') {
+  return businessPost(`residue-bags/${bagId}/accept-recheck`, { operator })
+}
+
+/** 用原送检单提交改号：编号更正不丢失原样身份 */
+export function renumberResidueBag(bagId: number, newCode: string, operator = '') {
+  return businessPost<{ ok: boolean; message: string; physical_id: string; bag: ResidueBag }>(
+    `residue-bags/${bagId}/renumber`, { new_code: newCode, operator },
+  )
+}
+
+/** 检测员从品质检测尝试开测：一轮本田仅一只样袋能实际开测 */
+export function startResidueTest(bagId: number, inspector = '') {
+  return businessPost<{ ok: boolean; message: string; bag: ResidueBag }>(
+    `residue-bags/${bagId}/start-test`, { inspector },
+  )
+}
+
+/** 实际出结果：凭据绑定实物身份 */
+export function completeResidueTest(bagId: number, result: string, inspector = '') {
+  return businessPost(`residue-bags/${bagId}/complete-test`, { result, inspector })
+}
+
+/** 报告/待办：追查样袋真实来路、改号历史与做过的检测 */
+export async function traceResidueBag(bagId: number): Promise<Record<string, unknown>> {
+  return fetchBusinessApi(`residue-bags/${bagId}`)
+}
+
 /** 跨模块路由映射：当前页面关联哪些跨模块接口 */
 export const CROSS_MODULE_MAP: Record<string, Array<{ label: string; endpoint: string }>> = {
   field: [

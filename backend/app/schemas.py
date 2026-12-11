@@ -29,3 +29,32 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class SampleSubmitPayload(BaseModel):
+    field_code: str = ""
+    sample_code: str = ""
+    bag_role: str = "original"
+    operator: str = ""
+
+
+class RecheckPayload(BaseModel):
+    operator: str = ""
+
+
+class RecheckResumePayload(BaseModel):
+    field_code: str = ""
+
+
+class RenumberPayload(BaseModel):
+    new_code: str
+    operator: str = ""
+
+
+class StartTestPayload(BaseModel):
+    inspector: str = ""
+
+
+class CompleteTestPayload(BaseModel):
+    result: str
+    inspector: str = ""

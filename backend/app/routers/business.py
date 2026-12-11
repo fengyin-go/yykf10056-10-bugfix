@@ -1,9 +1,18 @@
 """跨模块业务链路 API：串联多个农事领域服务。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 
+from app.schemas import (
+    CompleteTestPayload,
+    RecheckPayload,
+    RecheckResumePayload,
+    RenumberPayload,
+    SampleSubmitPayload,
+    StartTestPayload,
+)
 from app.services import SERVICES
+from app.services.residue import residue_service
 
 router = APIRouter(prefix="/api/business", tags=["跨模块业务"])
 
@@ -129,3 +138,80 @@ def handover_freeze():
     if not svc:
         raise HTTPException(500, "handover 服务未就绪")
     return svc.freeze_incomplete()
+
+
+# ---------------------------------------------------------------- 药残样袋链路
+def _unwrap(result: dict):
+    """领域服务返回 ok=False 时统一转 409，前端与脚本能拿到可读原因。"""
+    if not result.get("ok"):
+        raise HTTPException(409, result.get("error", "操作被业务规则拒绝"))
+    return result
+
+
+@router.post("/pesticide-quality/{pesticide_id}/submit")
+def submit_residue_sample(pesticide_id: int, payload: SampleSubmitPayload):
+    """植保入口：用原施药单实际领取送检（空登记号的旧样同样受理）。"""
+    return _unwrap(residue_service.submit_sample(
+        pesticide_id, payload.field_code, payload.sample_code,
+        payload.bag_role, payload.operator,
+    ))
+
+
+@router.post("/residue-bags/{bag_id}/recheck-request")
+def request_recheck(bag_id: int, payload: RecheckPayload):
+    """补检样袋送到检测岗：登记候选请求，尚未开始检测。"""
+    return _unwrap(residue_service.request_recheck(bag_id, payload.operator))
+
+
+@router.post("/pesticide-quality/{pesticide_id}/resume-recheck")
+def resume_recheck(pesticide_id: int, payload: RecheckResumePayload):
+    """复检答复中断后，凭原请求恢复受理（无登记编号旧样可恢复）。"""
+    return _unwrap(residue_service.resume_request(pesticide_id, payload.field_code))
+
+
+@router.post("/residue-bags/{bag_id}/verify-identity")
+def verify_bag_identity(bag_id: int, payload: RecheckPayload):
+    """路径一：台上核对 R4 实物身份，保留原样、收回候补受理。"""
+    return _unwrap(residue_service.verify_physical_identity(bag_id, payload.operator))
+
+
+@router.post("/residue-bags/{bag_id}/revoke")
+def revoke_bag(bag_id: int, payload: RecheckPayload):
+    """路径二前提：核实 R4 尚未开测，撤销本轮试验资格。"""
+    return _unwrap(residue_service.revoke_qualification(bag_id, payload.operator))
+
+
+@router.post("/residue-bags/{bag_id}/accept-recheck")
+def accept_recheck(bag_id: int, payload: RecheckPayload):
+    """路径二：同一检验安排改给候补袋。"""
+    return _unwrap(residue_service.accept_recheck(bag_id, payload.operator))
+
+
+@router.post("/residue-bags/{bag_id}/renumber")
+def renumber_bag(bag_id: int, payload: RenumberPayload):
+    """用原送检单提交改号：编号更正不丢失原样身份与历史凭据。"""
+    return _unwrap(residue_service.renumber(bag_id, payload.new_code, payload.operator))
+
+
+@router.post("/residue-bags/{bag_id}/start-test")
+def start_bag_test(bag_id: int, payload: StartTestPayload):
+    """检测员从品质检测尝试开测：一轮本田仅一只样袋能实际开测。"""
+    return _unwrap(residue_service.start_test(bag_id, payload.inspector))
+
+
+@router.post("/residue-bags/{bag_id}/complete-test")
+def complete_bag_test(bag_id: int, payload: CompleteTestPayload):
+    """实际出结果，凭据绑定实物身份，改号后仍可追查。"""
+    return _unwrap(residue_service.complete_test(bag_id, payload.result, payload.inspector))
+
+
+@router.get("/residue-bags")
+def list_residue_bags():
+    """检测工作台：全部实际样袋及等待受理请求。"""
+    return SERVICES["quality"].workbench_bags()
+
+
+@router.get("/residue-bags/{bag_id}")
+def get_residue_bag(bag_id: int):
+    """样袋身份与历史检测凭据追查。"""
+    return _unwrap(residue_service.trace_identity(bag_id))

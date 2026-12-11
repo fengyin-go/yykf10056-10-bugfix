@@ -3,4 +3,6 @@ from __future__ import annotations
 
 from app.routers import business, resource
 
-ROUTERS = [resource, business]
+# business 含 /api/business/... 固定前缀，必须先于 resource 的
+# /api/{module}/{entry_id} 动态路由注册，否则固定路径会被通配模式抢先匹配。
+ROUTERS = [business, resource]
